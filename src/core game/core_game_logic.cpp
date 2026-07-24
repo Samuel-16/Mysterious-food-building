@@ -675,3 +675,7 @@ char* game_state::get_player_hp(char outBuff[7]){
       outBuff[5]='!';
       outBuff[6]='\0';}
   return outBuff;}
+
+  word game_state::get_player_inventory(){
+    return inventory;
+  }

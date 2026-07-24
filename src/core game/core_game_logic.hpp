@@ -1,5 +1,6 @@
 #include <cstdint> // For better practice int types.
 #include <cassert> // To alert if any program states intended to be impossible are reached.
+#include <cstdint> // For better practice int types.
 
 class game_state{
   private:
@@ -36,5 +37,7 @@ class game_state{
     Textarr FreeHuman(char buff[]);
 
     char* get_player_hp(char outBuff[6]);
+
+    std::uint_least16_t get_player_inventory();
 
 };
