@@ -40,4 +40,9 @@ class game_state{
 
     std::uint_least16_t get_player_inventory();
 
+    const char* get_outBuff();
+
+    Location get_location(std::uint_fast8_t loc_ind);
+
+    Location get_location();
 };
