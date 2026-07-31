@@ -675,3 +675,16 @@ char* game_state::get_player_hp(char outBuff[7]){
       outBuff[5]='!';
       outBuff[6]='\0';}
   return outBuff;}
+
+  word game_state::get_player_inventory(){
+    return inventory;}
+
+  const char* game_state::get_outBuff(){
+    return outBuff;}
+
+  Location game_state::get_location(ibyte loc_ind){
+    return locs[loc_ind];}
+
+  Location game_state::get_location(){
+    return locs[loc];
+  }

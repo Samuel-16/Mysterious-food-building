@@ -134,3 +134,12 @@ BF:
 │                     │                                               │                     │
 │                     │                                               │                     │
 └─────────────────────┘                                               └─────────────────────┘
+
+To Do:
+
+- Give the game a proper win state. ✓
+- Make a custom python library to allow the core game logic to be accessed from within Python for further prototyping. (Branch: c-interface)
+- Improve clarity.
+- Enhance the win state.
+- Localise to 日本語.
+- Provide a GUI.
