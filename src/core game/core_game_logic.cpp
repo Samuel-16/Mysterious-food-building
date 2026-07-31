@@ -657,7 +657,8 @@ char* game_state::get_player_hp(char outBuff[7]){
       outBuff[2]='/';
       outBuff[3]=('0'+(player_hp_max/10));
       outBuff[4]=('0'+(player_hp_max%10));
-      outBuff[5]='\0';}
+      outBuff[5]='\0';
+      outBuff[6]='\0';}
   else if(player_hp<=999){
       outBuff[0]=('0'+(player_hp/100));
       outBuff[1]=('0'+((player_hp/10)%10));
@@ -683,7 +684,10 @@ char* game_state::get_player_hp(char outBuff[7]){
     return outBuff;}
 
   Location game_state::get_location(ibyte loc_ind){
-    return locs[loc_ind];}
+    if(loc_ind>0 && loc_ind<(sizeof(locs)/sizeof(locs[0])))
+      return locs[loc_ind];
+    else
+      return locs[loc];}
 
   Location game_state::get_location(){
     return locs[loc];

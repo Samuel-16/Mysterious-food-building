@@ -20,7 +20,9 @@ extern "C"{
         return *out;
     }
     Textarr_c do_action(game_state* to_use, parse_result_c* action_c){
-        parse_result action=*reinterpret_cast<parse_result*> (action_c);
+        parse_result action;
+        if(action_c!=nullptr)
+            action=*reinterpret_cast<parse_result*> (action_c);
         Textarr in=to_use->do_action(action);
         Textarr_c* out=reinterpret_cast<Textarr_c*> (&in);
         return *out;
@@ -32,5 +34,17 @@ extern "C"{
     }
     char* get_player_hp(game_state* state, char buff[6]){
         return state->get_player_hp(buff);
+    }
+
+    word get_player_inventory(game_state* state){
+        return state->get_player_inventory();
+    }
+
+    const char* get_outBuff_startPtr(game_state* state){
+        return state->get_outBuff();
+    }
+
+    Location get_location(game_state* state,ibyte loc_ind){
+        return state->get_location(loc_ind);
     }
 }
