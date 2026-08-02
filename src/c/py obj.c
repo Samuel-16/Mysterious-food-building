@@ -17,14 +17,14 @@ typedef struct{
     PyObject_HEAD
     const char** arr;
     const char* buff;
-    byte* sleeps;
+    uint8_t* sleeps;
     Py_hash_t hash;
 } Textarr_py;
 
 typedef struct{
     PyObject_HEAD
-    Location_c* state;
-    Py_hash_t hash;
+    Location_c state;
+    long long hash;
 } Location_py;
 
 typedef struct{
@@ -56,39 +56,50 @@ static void game_dealoc(cpy_gamestate* to_del){
 }
 
 static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char const* startPtr){
-    Textarr_py* out=(Textarr_py*)text_stream->tp_alloc(text_stream,0);
-    if (out==NULL)
+    Textarr_py* out=(Textarr_py*)text_stream->tp_alloc(text_stream,0); // Allocate and create the new text_stream.
+    if (out==NULL) // Check the creation was successfull.
         return NULL;
-    if(message.arr[0]==NULL){
+    if(message.arr[0]==NULL){ // If the parameter was simply an empty Textarr, null the object's onward pointers and return it.
         out->arr=NULL;
         out->sleeps=NULL;
         out->buff=NULL;
         out->hash=0;
         return out;}
-    if(message.varStrEnd<=startPtr||message.varStrEnd==NULL)
-        out->buff=NULL;
+    if(message.varStrEnd<=startPtr||message.varStrEnd==NULL) // Check if any text needs to be coppied to a new buffer owend by the python object to preserve it.
+        out->buff=NULL; // If not, the buffer does not need to be allocated.
     else{
         size_t bufflen=message.varStrEnd-startPtr;
-        out->buff=malloc(message.varStrEnd-startPtr);
-        if(out->buff==NULL)
-            return PyErr_NoMemory();
+        out->buff=malloc(bufflen); // Alocate the buffer
+        if(out->buff==NULL){ // Check the memory was actually allocated
+            out->arr=NULL;
+            out->sleeps=NULL;
+            Py_DECREF(out); // Dealocation calls free on any non-null pointers.
+            return PyErr_NoMemory();}
         memcpy(out->buff,startPtr,bufflen);}
     size_t i;
-    for(i=sizeof(char*);message.arr[(i/sizeof(char*))-1]!=NULL&&i<64*sizeof(char*);i+=sizeof(char*));
-    out->arr=malloc(i);
-    if(out->arr==NULL){
-        Py_DECREF(out);
+    for(i=sizeof(char*);message.arr[(i/sizeof(char*))-1]!=NULL&&i<64*sizeof(char*);i+=sizeof(char*)); // Get the size of the null pointer terminated pointer array.
+    out->arr=malloc(i); // Allocate the array.
+    if(out->arr==NULL){ // Check the memory was actually allocated
+        out->sleeps=NULL;
+        Py_DECREF(out); // Dealocation calls free on any non-null pointers.
         return PyErr_NoMemory();}
-    memcpy(out->arr,message.arr,i);
+    for(i=0;out->arr[i]!=NULL;++i){
+        if(message.arr[i]>=startPtr&&message.arr[i]<=message.varStrEnd)
+            out->arr[i]=out->buff+(message.arr[i]-startPtr);
+        else
+            out->arr[i]=message.arr[i];}
     for(i=1;message.sleeps[i-1]!=NULL&&i<64;++i);
     out->sleeps=malloc(i);
     if(out->sleeps==NULL){
-        Py_DECREF(out);
+        Py_DECREF(out); // Dealocation calls free on any non-null pointers.
         return PyErr_NoMemory();}
     memcpy(out->sleeps,message->sleeps,i);
-    for(i=0;out->arr[i]!=NULL;++i){
-        if(out->arr[i]>=startPtr&&out->arr[i]<=message.varStrEnd)
-            out->arr[i]=out->buff+(message[i]-startPtr);}
+    out->hash = 0;
+
+    // Hash the strings in the array
+    for (size_t i = 0; out->arr[i] != NULL; ++i) {
+        out->hash=(out->hash<<2)^(out->arr[i]);
+    }
     return (PyObject*) out;
 }
 
@@ -123,7 +134,31 @@ static PyObject* player_hp_as_str(cpy_gamestate* state){
     return out;
 }
 
-// Todo Inventory, location, and hashes.
+static PyObject* get_player_inv(cpy_gamestate* state){
+    two_byte_bitset* out=(two_byte_bitset*)inventory->tp_alloc(inventory,0);
+    if(out=NULL)
+        return NULL;
+    out->bitset=get_player_inventory(state->state);
+    return (PyObject*)out;
+}
+
+static PyObject* get_location_obj(cpy_gamestate* state,uint_fast8_t loc_ind){
+    Location_py* out=(Location_py*)npc_obj->tp_alloc(npc_obj,0);
+    if(out=NULL)
+        return NULL;
+    out->state=get_location(state->state,loc_ind);
+    out->hash=((out->state.type%16)<<60)
+    ^(out->state.north<<55)
+    ^(out->state.east<<50)
+    ^(out->state.south<<45)
+    ^(out->state.west<<40)
+    ^(out->state.up<<35)
+    ^(out->state.down<<30)
+    ^(out->state.npcs<<22)
+    ^(out->state.items<<6)
+    ^(out->state.description%(1<<6))
+    return out;
+}
 
 static void textarr_dealloc(Textarr_py* to_del){
     if(to_del->buff!=NULL)free(to_del->buff);

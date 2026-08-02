@@ -44,7 +44,7 @@ extern "C"{
         return state->get_outBuff();
     }
 
-    Location get_location(game_state* state,ibyte loc_ind){
-        return state->get_location(loc_ind);
+    Location_c get_location(game_state* state,ibyte loc_ind){
+        return *reinterpret_cast<Textarr_c*> (&state->get_location(loc_ind));
     }
 }
