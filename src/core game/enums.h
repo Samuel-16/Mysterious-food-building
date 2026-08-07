@@ -78,6 +78,7 @@
     GAME_OVER,
     HUMAN_CONVERSATION,
     WIN_STATE,
+    ERROR=255,
 }
 ;
 #define type_enum_size ((sizeof(type_enum)/sizeof(type_enum[0]))/2)

@@ -382,7 +382,9 @@ npc_speech=parse_mkdown(npc_speech)
 npc_info=parse_npc_objs(parse_mkdown(npc_info))
 
 if __name__=="__main__":
+  print("#ifdef __cplusplus\nextern \"C\" {\n#endif")
   print(rev_enum_str)
+  print("#ifdef __cplusplus\n}\n#endif")
   print("\n")
   print(make_c_dirlist_arr(dict(zip(tuple(room_tra.keys()),parse_mkdown(tuple(room_tra.values())))),"room_tra"))
   print("\n")

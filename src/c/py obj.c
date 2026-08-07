@@ -1,6 +1,8 @@
 #include <Python.h>
 
 #include "core_game.h"
+#include "../core game/enums.h"
+#include "../core game/descript_decls.h"
 
 typedef struct{
     PyObject_HEAD
@@ -24,7 +26,7 @@ typedef struct{
 typedef struct{
     PyObject_HEAD
     Location_c state;
-    long long hash;
+    unsigned long long hash;
 } Location_py;
 
 typedef struct{
@@ -103,6 +105,36 @@ static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char const
     return (PyObject*) out;
 }
 
+static parse_result_py* get_param_obj(Action com,int8_t obj){
+    parse_result_py* self=(parse_result_py*)action_param->tp_alloc(action_param,0);
+    if(self=NULL)
+        return NULL;
+    if (com==ERROR){
+        self->params.com=-1;
+        self->params.obj=-1;
+        self->params.err=2;
+        self->hash=((uint32_t))
+        return self;}
+    self->params.com=com;
+    if (obj<0){
+        self->params.obj=-1;
+        self->params.err=1;
+        return self;}
+    self->params.obj=obj;
+    self->params.err=0;
+    return self;
+}
+
+static Py_hash_t parse_result_hash(parse_result_py* inp){return inp->hash;}
+static Py_hash_t Textarr_hash(Textarr_py* inp){return inp->hash;}
+static Py_hash_t location_hash(Location_py* inp){return sizeof(Py_hash_t)>4?(Py_hash_t)inp->hash:(Py_hash_t)((inp->hash%(1<<32))^(inp->hash/(1<<32)));}  // Check whether Py_hash_t can hold a long long before casting, otherwise assume 32 bit and xor the two components.
+static Py_hash_t npc_hash(Npc_py* inp){
+    uint32_t fl_as_int;
+    memcpy(&fl_as_int,&inp->npc.avo,sizeof(inp->npc.avo)); // Allow the float's representation to be interpreted as an int.
+    if(sizeof(Py_hash_t)>4)return inp->inventory^((uint64_t)inp->npc.hp<<16)^((uint64_t)inp->npc.maxhp<<24)^((uint64_t)inp->npc.threshold<<32)^((uint64_t)fl_as_int<<32);
+    else return inp->inventory^((uint32_t)inp->npc.hp<<16)^((uint32_t)inp->npc.maxhp<<24)^((uint32_t)inp->npc.threshold<<24)^((uint32_t)fl_as_int);}
+static Py_hash_t bitset_hash(two_byte_bitset* inp){return inp->bitset;}
+
 static PyObject* do_action_py(cpy_gamestate* state, parse_result_py params){
     if(PyObject_TypeCheck(obj, &action_param)){
         PyErr_SetString(PyExc_TypeError, "Error: invalid parameter object.")
@@ -147,17 +179,40 @@ static PyObject* get_location_obj(cpy_gamestate* state,uint_fast8_t loc_ind){
     if(out=NULL)
         return NULL;
     out->state=get_location(state->state,loc_ind);
-    out->hash=((out->state.type%16)<<60)
-    ^(out->state.north<<55)
-    ^(out->state.east<<50)
-    ^(out->state.south<<45)
-    ^(out->state.west<<40)
-    ^(out->state.up<<35)
-    ^(out->state.down<<30)
-    ^(out->state.npcs<<22)
-    ^(out->state.items<<6)
+    out->hash=(((uint64_t)out->state.type%16)<<60)
+    ^((uint64_t)out->state.north<<55)
+    ^((uint64_t)out->state.east<<50)
+    ^((uint64_t)out->state.south<<45)
+    ^((uint64_t)out->state.west<<40)
+    ^((uint64_t)out->state.up<<35)
+    ^((uint64_t)out->state.down<<30)
+    ^((uint64_t)out->state.npcs<<22)
+    ^((uint64_t)out->state.items<<6)
     ^(out->state.description%(1<<6))
     return out;
+}
+
+static PyObject* get_from_inv(two_byte_bitset* self, PyUnicode_Type* name_obj){
+    const char* name = PyUnicode_AsUTF8(name_obj);
+    uint_fast16_t rem=0xFFFF;
+    for(uint_fast8_t i=0;i<16 && (rem & (rem-1)) && name[i]!='\0';++i){
+        uint_fast16_t sub=0;
+        for(uint_fast8_t j=0;j<16;j+=(j==2 || j==4)?2:1){
+            if(full_enum[j+16][i]==name[i] || full_enum[j+16][i]==name[i]+32 || full_enum[j+48][i]==name[i] || full_enum[j+48][i]==name[i]+32 || full_enum[j+64][i]==name[i] || full_enum[j+64][i]==name[i]+32)
+                sub|=1<<j;}
+        rem&=sub;}
+    if(rem & (rem-1)){
+        PyErr_Format(PyExc_AttributeError,"Error: \"%s\" does not match any of the known attributes.\nKnown attributes: \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", \"%s\", and \"%s\".",
+            name,full_enum[16],full_enum[17],full_enum[18],full_enum[19],full_enum[20],full_enum[21],full_enum[22],full_enum[23],full_enum[24],full_enum[25],full_enum[26],full_enum[27],full_enum[28],full_enum[29],full_enum[30],full_enum[31],
+            full_enum[48],full_enum[49],full_enum[50],full_enum[51],full_enum[52],full_enum[53],full_enum[54],full_enum[55],full_enum[56],full_enum[57],full_enum[58],full_enum[59],full_enum[60],full_enum[61],full_enum[62],full_enum[63],
+            full_enum[64],full_enum[65],full_enum[66],full_enum[67],full_enum[68],full_enum[69],full_enum[70],full_enum[71],full_enum[72],full_enum[73],full_enum[74],full_enum[75],full_enum[76],full_enum[77],full_enum[78],full_enum[79]);
+        return NULL;}
+    if(rem==APPLE || rem==HEALTH_POTION)
+        return PyLong_FromUnsignedLong(rem==APPLE<<1?(self.bitset&6)>>1:(self.bitset&24)>>3);
+
+    if(rem&self.bitset)
+        Py_RETURN_TRUE;
+    Py_RETURN_FALSE;
 }
 
 static void textarr_dealloc(Textarr_py* to_del){
@@ -172,6 +227,8 @@ static PyTypeObject inventory={
     .tp_name="mysterious_food_building.inventory",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(two_byte_bitset),
+    .tp_hash=(hashfunc)bitset_hash,
+    .tp_getattro=(getattrofunc)get_from_inv,
 }
 
 static PyTypeObject npc_obj={
@@ -179,6 +236,7 @@ static PyTypeObject npc_obj={
     .tp_name="mysterious_food_building.npc_obj",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Npc_py),
+    .tp_hash=(hashfunc)npc_hash,
 }
 
 static PyTypeObject location={
@@ -186,6 +244,7 @@ static PyTypeObject location={
     .tp_name="mysterious_food_building.location",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Location_py),
+    .tp_hash=(hashfunc)location_hash,
 }
 
 static PyTypeObject text_stream={
@@ -194,6 +253,7 @@ static PyTypeObject text_stream={
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Textarr_py),
     .tp_dealloc=(destructor)textarr_dealloc,
+    .tp_hash=(hashfunc)Textarr_hash,
 }
 
 static PyTypeObject action_param={
@@ -201,6 +261,7 @@ static PyTypeObject action_param={
     .tp_name="mysterious_food_building.action_param",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(parse_result_py),
+    .tp_hash=(hashfunc)parse_result_hash,
 }
 
 static PyTypeObject coreGame={
