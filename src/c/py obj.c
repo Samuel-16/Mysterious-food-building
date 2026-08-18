@@ -25,7 +25,8 @@ typedef struct{
 
 typedef struct{
     PyObject_HEAD
-    Location_c state;
+    Location_c location;
+    cpy_gamestate* state;
     unsigned long long hash;
 } Location_py;
 
@@ -40,6 +41,7 @@ typedef struct{
 } two_byte_bitset;
 
 static PyTypeObject coreGame;
+static PyTypeObject location;
 static PyTypeObject text_stream;
 
 static PyObject* game_alloc(PyTypeObject* game_state_type,PyObject* args,PyObject* kwds){
@@ -55,6 +57,11 @@ static PyObject* game_alloc(PyTypeObject* game_state_type,PyObject* args,PyObjec
 static void game_dealoc(cpy_gamestate* to_del){
     free_game_state(to_del->state);
     coreGame.tp_free(to_del);
+}
+
+static void location_dealoc(Location_py* to_del){
+    Py_DECREF(to_del->state);
+    location.tp_free(to_del);
 }
 
 static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char const* startPtr){
@@ -135,9 +142,14 @@ static Py_hash_t npc_hash(Npc_py* inp){
     else return inp->inventory^((uint32_t)inp->npc.hp<<16)^((uint32_t)inp->npc.maxhp<<24)^((uint32_t)inp->npc.threshold<<24)^((uint32_t)fl_as_int);}
 static Py_hash_t bitset_hash(two_byte_bitset* inp){return inp->bitset;}
 
-static PyObject* do_action_py(cpy_gamestate* state, parse_result_py params){
-    if(PyObject_TypeCheck(obj, &action_param)){
-        PyErr_SetString(PyExc_TypeError, "Error: invalid parameter object.")
+static PyObject* do_action_py(cpy_gamestate* state, PyObject* args){
+    parse_result_py* params;
+
+    if (!PyArg_ParseTuple(args, "O", &params))
+        return NULL;
+
+    if(!PyObject_TypeCheck((PyObject*)params, &action_param)){
+        PyErr_SetString(PyExc_TypeError, "Error: invalid parameter object.");
         return NULL;}
     Textarr_c message=do_action(state->state,params->params);
     PyObject* out=(PyObject*)text_stream_from_Textarr_c(message,get_outBuff_startPtr(state->state));
@@ -161,36 +173,72 @@ static PyObject* FreeHuman_py(cpy_gamestate* state){
 
 static PyObject* player_hp_as_str(cpy_gamestate* state){
     char buff[7];
-    buff=get_player_hp(state->state,buff);
+    get_player_hp(state->state,buff);
     PyObject* out=PyUnicode_FromStringAndSize(buff,buff[5]=='\0'?5:6);
     return out;
 }
 
 static PyObject* get_player_inv(cpy_gamestate* state){
     two_byte_bitset* out=(two_byte_bitset*)inventory->tp_alloc(inventory,0);
-    if(out=NULL)
+    if(out==NULL)
         return NULL;
     out->bitset=get_player_inventory(state->state);
     return (PyObject*)out;
 }
 
-static PyObject* get_location_obj(cpy_gamestate* state,uint_fast8_t loc_ind){
-    Location_py* out=(Location_py*)npc_obj->tp_alloc(npc_obj,0);
-    if(out=NULL)
+static inline PyObject* make_location(cpy_gamestate* state, uint_fast8_t index){
+    Location_py* out=(Location_py*)location->tp_alloc(location,0);
+    if(out==NULL)
         return NULL;
-    out->state=get_location(state->state,loc_ind);
-    out->hash=(((uint64_t)out->state.type%16)<<60)
-    ^((uint64_t)out->state.north<<55)
-    ^((uint64_t)out->state.east<<50)
-    ^((uint64_t)out->state.south<<45)
-    ^((uint64_t)out->state.west<<40)
-    ^((uint64_t)out->state.up<<35)
-    ^((uint64_t)out->state.down<<30)
-    ^((uint64_t)out->state.npcs<<22)
-    ^((uint64_t)out->state.items<<6)
-    ^(out->state.description%(1<<6))
+    out->location=get_location(state->state,index);
+    Py_INCREF(state);
+    out->state=state;
+    out->hash=(((uint64_t)out->location.type%16)<<60)
+    ^((uint64_t)out->location.north<<55)
+    ^((uint64_t)out->location.east<<50)
+    ^((uint64_t)out->location.south<<45)
+    ^((uint64_t)out->location.west<<40)
+    ^((uint64_t)out->location.up<<35)
+    ^((uint64_t)out->location.down<<30)
+    ^((uint64_t)out->location.npcs<<22)
+    ^((uint64_t)out->location.items<<6)
+    ^(out->location.description%(1<<6));
     return out;
 }
+
+static PyObject* get_location_obj(cpy_gamestate* state, PyObject* args){
+    uint8_t loc_ind = 0;
+    if (!PyArg_ParseTuple(args, "|B", &loc_ind))
+        return NULL;
+    // '|' indicates optional arguments, 'B' is unsigned char
+
+    return make_location(state,loc_ind);
+}
+
+static PyObject* get_all_npcs(cpy_gamestate* self){
+    out=PyTuple_New(8);
+    if (out==NULL)
+        return NULL;
+    for(uint_fast8_t i=0;i<8;++i){
+        Npc_py* new=(Npc_py*)npc_obj->tp_alloc(location,0);
+        if(new==NULL){
+            Py_DECREF(out);
+            return NULL;}
+        new->npc=get_npc(self->state,i);
+        PyTuple_SET_ITEM(out,i,(PyObject*)new);}
+    return out;
+}
+
+static PyMethodDef GameStateMethods[] = {
+    {"do_action",       (binaryfunc)do_action_py,      METH_VARARGS, "Performs an action."},
+    {"describe",        (unaryfunc)describe_py,        METH_NOARGS,   "Describes the area."},
+    {"free_human",      (unaryfunc)FreeHuman_py,       METH_NOARGS,   "Free the human."},
+    {"player_hp",       (unaryfunc)player_hp_as_str,   METH_NOARGS,   "Returns player HP string."},
+    {"get_inventory",   (unaryfunc)get_player_inv,     METH_NOARGS,   "Returns player inventory."},
+    {"get_location",    (binaryfunc)get_location_obj,  METH_VARARGS,  "Returns player location (Or location from index identifier)."},
+    {"get_npcs",        (unaryfunc)get_all_npcs,       METH_NOARGS,  "Returns a tuple of all the game's npcs."},
+    {NULL, NULL, 0, NULL}
+};
 
 static PyObject* get_from_inv(two_byte_bitset* self, PyUnicode_Type* name_obj){
     const char* name = PyUnicode_AsUTF8(name_obj);
@@ -215,11 +263,151 @@ static PyObject* get_from_inv(two_byte_bitset* self, PyUnicode_Type* name_obj){
     Py_RETURN_FALSE;
 }
 
+static PyObject* get_inv_from_npc(Npc_py* self, void* closure){(void)closure;
+    two_byte_bitset* out=(two_byte_bitset*)inventory->tp_alloc(inventory,0);
+    if(out==NULL)
+        return NULL;
+    out->bitset=self->npc.inventory;
+    return (PyObject*)out;}
+
+static PyObject* get_hp_from_npc(Npc_py* self, void* closure){(void)closure;
+    return PyLong_FromUnsignedLong((unsigned long) self->npc.hp);}
+
+static PyObject* get_maxhp_from_npc(Npc_py* self, void* closure){(void)closure;
+    return PyLong_FromUnsignedLong((unsigned long) self->npc.maxhp);}
+
+static PyObject* get_avo_from_npc(Npc_py* self, void* closure){(void)closure;
+    return PyFloat_FromDouble((double) self->npc.avo);}
+
+static PyObject* get_thr_from_npc(Npc_py* self, void* closure){(void)closure;
+    return PyLong_FromUnsignedLong((unsigned long) self->npc.threshold);}
+
+static PyGetSetDef npc_getters[]={
+    {"inventory",(getter)get_inv_from_npc,  NULL,"Get npc's inventory as an inventory object."},
+    {"hp",       (getter)get_hp_from_npc,   NULL,"Get npc's hp as an int."},
+    {"maxhp",    (getter)get_maxhp_from_npc,NULL,"Get npc's hp as an int."},
+    {"avo",      (getter)get_avo_from_npc,  NULL,"Get npc's chance to dodge an attack."},
+    {"threshold",(getter)get_thr_from_npc,  NULL,"Get npc's threshold for being eaten, before they fight back, as an int."},
+    { 0 }
+}
+
+static PyObject* get_type_from_loc(Location_py* self, void* closure){(void)closure;
+    return PyUnicode_FromString(type_enum[self->location.type]);}
+
+static PyObject* get_north_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.north==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.north)
+}
+
+static PyObject* get_east_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.east==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.east)
+}
+
+static PyObject* get_south_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.south==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.south)
+}
+
+static PyObject* get_west_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.west==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.west)
+}
+
+static PyObject* get_up_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.up==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.up)
+}
+
+static PyObject* get_down_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.down==0)
+        Py_RETURN_NONE;
+    return make_location(self->state,self->location.down)
+}
+
+static PyObject* get_npcs_from_loc(Location_py* self, void* closure){(void)closure;
+    if(self->location.npcs==0)
+        return PyTuple_New(0);
+    #ifdef __GNUC__
+        PyObject* out=PyTuple_New(__builtin_popcount(self->location.npcs));
+    #else
+        PyErr_WarnEx(PyExc_RuntimeWarning,"Npc tuple length will be capped at 2 due to a missing function.",2)
+        PyObject* out=PyTuple_New(((self->location.npcs)&(self->location.npcs-1)!=0)+1);
+    #endif
+    if(out==NULL)
+        return NULL;
+    uint_fast8_t j=0;
+    for(uint8_t i=0;i<8;++i){
+        if(self->location.npcs & (1<<i)){
+            Npc_py* new=(Npc_py*)npc_obj->tp_alloc(location,0);
+            if(new==NULL){
+                Py_DECREF(out);
+                return NULL;}
+            new->npc=get_npc(self->state->state,i);
+            PyTuple_SET_ITEM(out,j,(PyObject*)new);
+            ++j;
+            #ifndef __GNUC__
+            if(j>1)
+                return out;
+            #endif
+        }}
+    return out;
+}
+
+static PyObject* get_items_from_loc(Location_py* self, void* closure){(void)closure;
+    two_byte_bitset* out=(two_byte_bitset*)inventory->tp_alloc(inventory,0);
+    if(out==NULL)
+        return NULL;
+    out->bitset=self->location.items;
+    return (PyObject*)out;}
+
+static PyObject* get_loc_desc(Location_py* self){
+    return PyUnicode_FromString(self->location.description);}
+
+static PyObject* get_loc_desc_clo(Location_py* self, void* closure){(void)closure;
+    return PyUnicode_FromString(self->location.description);}
+
+static PyObject* get_loc_parent(Location_py* self, void* closure){(void)closure;
+    Py_INCREF(self->state);
+    return self->state;}
+
+static PyGetSetDef location_getters[]={
+    {"type", (getter)get_type_from_loc, NULL,      "Get the location type as a string."},
+    {"north",(getter)get_north_from_loc,NULL,      "Get the north location using the parent gamestate object."},
+    {"east", (getter)get_east_from_loc, NULL,      "Get the east location using the parent gamestate object."},
+    {"south",(getter)get_south_from_loc,NULL,      "Get the south location using the parent gamestate object."},
+    {"west", (getter)get_west_from_loc, NULL,      "Get the west location using the parent gamestate object."},
+    {"up",   (getter)get_up_from_loc,   NULL,      "Get the above location using the parent gamestate object."},
+    {"down", (getter)get_down_from_loc, NULL,      "Get the below location using the parent gamestate object."},
+    {"npcs",       (getter)get_npcs_from_loc, NULL,"Get a tuple of npcs in a location using the parent gamestate object."},
+    {"items",      (getter)get_items_from_loc,NULL,"Get an inventory object containing all the items on the floor in the location."},
+    {"description",(getter)get_loc_desc_clo,  NULL,"Get the location description as a string."},
+    {"parent",     (getter)get_loc_parent,    NULL,"Get the mutable gamestate from which the location was taken."},
+    { 0 }
+}
+
 static void textarr_dealloc(Textarr_py* to_del){
     if(to_del->buff!=NULL)free(to_del->buff);
     if(to_del->arr!=NULL)free(to_del->arr);
     if(to_del->sleeps!=NULL)free(to_del->sleeps);
     text_stream.tp_free(to_del);
+}
+
+static PyObject* inv_iter(two_byte_bitset* self){
+    PyTuple_SET_ITEM(out,2,Py_None)
+    PyObject* out=PyTuple_New(8);
+    if(out=NULL)
+        return NULL
+
+    PyTuple_SET_ITEM(out,0,self->bitset&01? Py_True:Py_False);
+    PyTuple_SET_ITEM(out,2,self->bitset&04? Py_True:Py_False);
+    PyTuple_SET_ITEM(out,4,self->bitset&020? Py_True:Py_False);
+    PyTuple_SET_ITEM(out,1,PyLong_FromUnsignedLong((self->bitset&2==2)|((self->bitset&4==4)*2)));
 }
 
 static PyTypeObject inventory={
@@ -237,6 +425,7 @@ static PyTypeObject npc_obj={
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Npc_py),
     .tp_hash=(hashfunc)npc_hash,
+    .tp_getset=npc_getters,
 }
 
 static PyTypeObject location={
@@ -244,7 +433,10 @@ static PyTypeObject location={
     .tp_name="mysterious_food_building.location",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Location_py),
+    .tp_dealloc=(destructor)location_dealoc,
     .tp_hash=(hashfunc)location_hash,
+    .tp_str=(reprfunc)get_loc_desc,
+    .tp_getset=location_getters,
 }
 
 static PyTypeObject text_stream={
@@ -270,6 +462,8 @@ static PyTypeObject coreGame={
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize = sizeof(cpy_gamestate),
     .tp_dealloc=(destructor)game_dealoc,
+    .tp_methods=GameStateMethods,
+    .tp_new=game_alloc,
 }
 
 static struct PyModuleDef mysterious_food_building_module = {

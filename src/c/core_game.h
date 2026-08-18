@@ -12,3 +12,4 @@ char* get_player_hp(game_state* state, char buff[6]);
 word get_player_inventory(game_state* state);
 const char* get_outBuff_startPtr(game_state* state);
 Location_c get_location(game_state* state,ibyte loc_ind);
+Npc_c get_npc(game_state* state,ibyte index)

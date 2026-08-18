@@ -45,6 +45,10 @@ extern "C"{
     }
 
     Location_c get_location(game_state* state,ibyte loc_ind){
-        return *reinterpret_cast<Textarr_c*> (&state->get_location(loc_ind));
+        return *reinterpret_cast<Location_c*> (&state->get_location(loc_ind));
+    }
+
+    Npc_c get_npc(game_state* state,ibyte index){
+        return *reinterpret_cast<Npc_c*> (&state->get_npc(index));
     }
 }

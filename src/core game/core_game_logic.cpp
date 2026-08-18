@@ -677,18 +677,20 @@ char* game_state::get_player_hp(char outBuff[7]){
       outBuff[6]='\0';}
   return outBuff;}
 
-  word game_state::get_player_inventory(){
+word game_state::get_player_inventory(){
     return inventory;}
 
-  const char* game_state::get_outBuff(){
+const char* game_state::get_outBuff(){
     return outBuff;}
 
-  Location game_state::get_location(ibyte loc_ind){
+Location game_state::get_location(ibyte loc_ind){
     if(loc_ind>0 && loc_ind<(sizeof(locs)/sizeof(locs[0])))
       return locs[loc_ind];
     else
       return locs[loc];}
 
-  Location game_state::get_location(){
-    return locs[loc];
-  }
+Location game_state::get_location(){
+    return locs[loc];}
+
+Npc game_state::get_npc(ibyte index){
+    return npcs[index];}
