@@ -19,6 +19,7 @@ typedef struct{
     PyObject_HEAD
     const char** arr;
     char* buff;
+    size_t buffsize;
     uint8_t* sleeps;
     Py_hash_t hash;
 } Textarr_py;
@@ -77,8 +78,9 @@ static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char* cons
         out->buff=NULL;
         out->hash=0;
         return out;}
-    if(message.varStrEnd<=startPtr||message.varStrEnd==NULL) // Check if any text needs to be coppied to a new buffer owend by the python object to preserve it.
+    if(message.varStrEnd<=startPtr||message.varStrEnd==NULL){ // Check if any text needs to be coppied to a new buffer owend by the python object to preserve it.
         out->buff=NULL; // If not, the buffer does not need to be allocated.
+        out->buffsize=0;}
     else{
         size_t bufflen=message.varStrEnd-startPtr;
         out->buff=malloc(bufflen); // Alocate the buffer
@@ -87,6 +89,7 @@ static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char* cons
             out->sleeps=NULL;
             Py_DECREF(out); // Dealocation calls free on any non-null pointers.
             return (Textarr_py*)PyErr_NoMemory();}
+        out->buffsize=bufflen;
         memcpy(out->buff,startPtr,bufflen);}
     size_t i;
     for(i=sizeof(char*);message.arr[(i/sizeof(char*))-1]!=NULL&&i<64*sizeof(char*);i+=sizeof(char*)); // Get the size of the null pointer terminated pointer array.
@@ -95,25 +98,260 @@ static Textarr_py* text_stream_from_Textarr_c(Textarr_c message,const char* cons
         out->sleeps=NULL;
         Py_DECREF(out); // Dealocation calls free on any non-null pointers.
         return (Textarr_py*)PyErr_NoMemory();}
-    for(i=0;out->arr[i]!=NULL;++i){
+    for(i=0;message.arr[i]!=NULL;++i){
         if(message.arr[i]>=startPtr&&message.arr[i]<=message.varStrEnd)
             out->arr[i]=out->buff+(message.arr[i]-startPtr);
         else
             out->arr[i]=message.arr[i];}
-    for(i=1;message.sleeps[i-1]&&i<64;++i);
+    out->arr[i]=NULL;
     out->sleeps=malloc(i);
     if(out->sleeps==NULL){
         Py_DECREF(out); // Dealocation calls free on any non-null pointers.
         return (Textarr_py*)PyErr_NoMemory();}
     memcpy(out->sleeps,message.sleeps,i);
+    if(i>3)assert(out->sleeps[0]<127 &&out->sleeps[1]<127 &&out->sleeps[2]<127 &&out->sleeps[3]<127); // Remove later
     out->hash = 0;
 
     // Hash the strings in the array
     for (size_t i = 0; out->arr[i] != NULL; ++i) {
-        out->hash=(out->hash<<2)^(size_t)(out->arr[i]);
+        out->hash=(out->hash<<2)^(intptr_t)(out->arr[i]);
     }
     return out;
 }
+
+static Py_ssize_t text_stream_length(Textarr_py* inp){
+    if(inp->arr==NULL)
+        return 0;
+    Py_ssize_t out;
+    for(out=0;inp->arr[out];++out);
+    return out;
+}
+
+static Textarr_py* text_stream_concat(Textarr_py* self,Textarr_py* other){
+    if(!(PyObject_TypeCheck(self,&action_param)&&PyObject_TypeCheck(other,&action_param)))
+        return (Textarr_py*)Py_NotImplemented;
+    if(other->arr==NULL || other->arr[0]==NULL){
+        Py_INCREF(self);
+        return self;}
+    if(self->arr==NULL || self->arr[0]==NULL){
+        Py_INCREF(other);
+        return other;}
+
+    Textarr_py* out=(Textarr_py*)text_stream.tp_alloc(&text_stream,0); // Allocate and create the new text_stream.
+    if (out==NULL) // Check the creation was successfull.
+        return NULL;
+    if ((self->buff==NULL || self->buffsize==0)&&(other->buff==NULL || other->buffsize==0)){
+        out->buff=NULL;
+        out->buffsize=0;}
+    else{
+        out->buffsize=self->buffsize+other->buffsize;
+        out->buff=malloc(out->buffsize); // Alocate the buffer
+        if(out->buff==NULL){ // Check the memory was actually allocated
+            out->arr=NULL;
+            out->sleeps=NULL;
+            Py_DECREF(out); // Dealocation calls free on any non-null pointers.
+            return (Textarr_py*)PyErr_NoMemory();}
+        if(self->buff && self->buffsize)
+            memcpy(out->buff,self->buff,self->buffsize);
+        if(other->buff && other->buffsize)
+            memcpy(out->buff+self->buffsize,other->buff,other->buffsize);
+    }
+    out->arr=malloc((text_stream_length(self)+text_stream_length(other)+1)*sizeof(char*));
+    if(out->arr==NULL){ // Check the memory was actually allocated
+        out->sleeps=NULL;
+        Py_DECREF(out); // Dealocation calls free on any non-null pointers.
+        return (Textarr_py*)PyErr_NoMemory();}
+    size_t i;
+    for(i=0;self->arr[i]!=NULL;++i){
+        if(self->arr[i] >= self->buff && self->arr[i] <= self->buff+self->buffsize)
+            out->arr[i]= out->buff+(self->arr[i]-self->buff);
+        else
+            out->arr[i]=self->arr[i];}
+    size_t j;
+    for(j=0;other->arr[j]!=NULL;++j){
+        if(other->arr[j] >= other->buff && other->arr[j] <= other->buff+other->buffsize)
+            out->arr[i+j]=out->buff+(other->arr[j]-other->buff);
+        else
+            out->arr[i+j]=other->arr[j];}
+    out->arr[i+j]=NULL;
+    out->sleeps=malloc(i+j);
+    if(out->sleeps==NULL){
+        Py_DECREF(out);
+        return (Textarr_py*)PyErr_NoMemory();}
+    memcpy(out->sleeps,self->sleeps,i);
+    memcpy(out->sleeps+i,other->sleeps,j);
+    out->hash = 0;
+
+    // Hash the strings in the array
+    for (size_t i = 0; out->arr[i] != NULL; ++i) {
+        out->hash=(out->hash<<2)^(intptr_t)(out->arr[i]);
+    }
+    return out;}
+
+static Textarr_py* text_stream_repeat(Textarr_py* self,Py_ssize_t count){
+    if(!PyObject_TypeCheck(self,&action_param))
+        return (Textarr_py*)Py_NotImplemented;
+    if(count<0){
+        PyErr_SetString(PyExc_ValueError, "Cannot repeat a negative number of times.");
+        return NULL;}
+    if(self->arr==NULL || self->arr[0]==NULL || count==1){
+        Py_INCREF(self);
+        return self;}
+    Textarr_py* out=(Textarr_py*)text_stream.tp_alloc(&text_stream,0); // Allocate and create the new text_stream.
+    if (out==NULL) // Check the creation was successfull.
+        return NULL;
+    if(count==0){
+        out->arr=NULL;
+        out->sleeps=NULL;
+        out->buff=NULL;
+        out->hash=0;
+        return out;}
+    if(self->buff==NULL){
+        out->buff=NULL;
+        out->buffsize=0;}
+    else{
+        out->buff=malloc(self->buffsize);
+        out->buffsize=self->buffsize; // Alocate the buffer
+        if(out->buff==NULL){ // Check the memory was actually allocated
+            out->arr=NULL;
+            out->sleeps=NULL;
+            Py_DECREF(out); // Dealocation calls free on any non-null pointers.
+            return (Textarr_py*)PyErr_NoMemory();}}
+    Py_ssize_t len=text_stream_length(self);
+    out->arr=malloc((len*count+1)*sizeof(char*)); // Allocate the array.
+    if(out->arr==NULL){ // Check the memory was actually allocated
+        out->sleeps=NULL;
+        Py_DECREF(out);
+        return (Textarr_py*)PyErr_NoMemory();} // Dealocation calls free on any non-null pointers.
+    for(size_t i=0;self->arr[i]!=NULL && i<len;++i){
+        if(self->arr[i] >= self->buff && self->arr[i] <= self->buff+self->buffsize)
+            out->arr[i]= out->buff+(self->arr[i]-self->buff);
+        else
+            out->arr[i]=self->arr[i];}
+    for(size_t i=1;i<count;++i)
+        memcpy(out->arr + len*i,out->arr,len*sizeof(char*));
+    out->arr[len*count]=NULL;
+    out->sleeps=malloc(len*count); // Allocate the array.
+    if(out->sleeps==NULL){ // Check the memory was actually allocated
+        Py_DECREF(out);
+        return (Textarr_py*)PyErr_NoMemory();} // Dealocation calls free on any non-null pointers.
+    for(size_t i=0;i<count;++i)
+        memcpy(self->sleeps+len*i,out->sleeps,len);
+    out->hash = 0;
+
+    // Hash the strings in the array
+    for (size_t i = 0; out->arr[i] != NULL; ++i) {
+        out->hash=(out->hash<<2)^(intptr_t)(out->arr[i]);
+    }
+    return out;}
+
+static PyObject* text_stream_getitem(Textarr_py* self,Py_ssize_t item){
+    if(!PyObject_TypeCheck(self,&action_param))
+        Py_RETURN_NOTIMPLEMENTED;
+    Py_ssize_t len=text_stream_length(self);
+    if(item<0)
+        item+=len;
+    if(item<0 || item>=len)
+        return PyErr_Format(PyExc_ValueError,"Index %zd is too %s for stream object of size %zd.",item>=len?item:item-len, item>=len?"big":"low",len);
+    PyObject* out=PyTuple_New(2);
+    if(out==NULL)
+        return NULL;
+    PyObject* outa = PyUnicode_FromString(self->arr[item]);
+    if(outa==NULL){
+        Py_DECREF(out);
+        return NULL;}
+    PyObject* outb = PyLong_FromUnsignedLong(self->sleeps[item]);
+    if(outb==NULL){
+        Py_DECREF(out);
+        Py_DECREF(outa);
+        return NULL;}
+    PyTuple_SET_ITEM(out,0,outa);
+    PyTuple_SET_ITEM(out,1,outb);
+    return(out);
+}
+
+static PyObject* text_stream_to_PyString(Textarr_py* inp){
+    if(inp->arr==NULL || inp->arr[0]==NULL)
+      #if PY_MAJOR_VERSION == 3 && PY_MINOR_VERSION > 12
+        return Py_GetConstant(Py_CONSTANT_EMPTY_STR);
+      #else
+        return PyUnicode_New(0,0);
+      #endif
+    PyObject* out=PyUnicode_FromString(inp->arr[0]);
+    if(out==NULL)
+        return NULL;
+    for(size_t i=1;inp->arr[i] && out;++i){
+        PyObject* prev=out;
+        PyObject* next=PyUnicode_FromString(inp->arr[i]);
+        if(next==NULL){
+            Py_DECREF(out);
+            return NULL;}
+        out=PySequence_Concat(out,next);
+        Py_DECREF(prev);
+    }
+    return out;
+}
+
+static PyObject* text_stream_to_Tuple(Textarr_py* inp){
+    if(inp->arr==NULL || inp->arr[0]==NULL)
+      #if PY_MAJOR_VERSION == 3 && PY_MINOR_VERSION > 12
+        return Py_GetConstant(Py_CONSTANT_EMPTY_TUPLE);
+      #else
+        return PyTuple_New(0);
+      #endif
+    Py_ssize_t count;
+    for(count=1;inp->arr[count];++count);
+    PyObject* out=PyTuple_New(count);
+    if(out==NULL)
+        return NULL;
+    for(size_t i=0;i<count;++i){
+        assert(inp->sleeps[i]<127);
+        PyObject* new_tup=PyTuple_New(2);
+        if(new_tup==NULL){
+            Py_DECREF(out);
+            return NULL;}
+        PyObject* new_str=PyUnicode_FromString(inp->arr[i]);
+        if(new_str==NULL){
+            Py_DECREF(out);
+            Py_DECREF(new_tup);
+            return NULL;}
+        PyObject* new_i=PyLong_FromUnsignedLong(inp->sleeps[i]);
+        if(new_i==NULL){
+            Py_DECREF(out);
+            Py_DECREF(new_tup);
+            Py_DECREF(new_str);
+            return NULL;}
+        PyTuple_SET_ITEM(new_tup,0,new_str);
+        PyTuple_SET_ITEM(new_tup,1,new_i);
+        PyTuple_SET_ITEM(out,i,new_tup);
+    }
+    return out;
+}
+
+static PyObject* text_stream_iter(Textarr_py* inp){
+    PyObject* tuple=text_stream_to_Tuple(inp);
+    if(tuple==NULL)
+        return NULL;
+    PyObject* out=PyObject_GetIter(tuple);
+    Py_DECREF(tuple);
+    return out;
+}
+
+static PyObject* text_stream_repr(Textarr_py* inp){
+    PyObject* tuple=text_stream_to_Tuple(inp);
+    if(tuple==NULL)
+        return NULL;
+    PyObject* out=PyObject_Repr(tuple);
+    Py_DECREF(tuple);
+    return out;
+}
+
+static PySequenceMethods text_stream_as_sequence={
+    .sq_length=(lenfunc)text_stream_length,
+    .sq_concat=(binaryfunc)text_stream_concat,
+    .sq_repeat=(ssizeargfunc)text_stream_repeat,
+    .sq_item=(ssizeargfunc)text_stream_getitem,
+};
 
 static parse_result_py* get_param_obj(enum Action com,int8_t obj){
     parse_result_py* self=(parse_result_py*)action_param.tp_alloc(&action_param,0);
@@ -134,6 +372,102 @@ static parse_result_py* get_param_obj(enum Action com,int8_t obj){
     self->params.err=0;
     return self;
 }
+
+static PyObject* get_param_obj_from_param(parse_result_py* com,void* obj){
+    if(com->params.com>=QUIT)
+        return PyErr_Format(PyExc_AttributeError,"Param object seems to be set to command that does not allow for further paramiters. (%s)",command_enum[com->params.com]);
+    if(com->params.err!=1)
+        if(com->params.err==2)
+            return PyErr_Format(PyExc_AttributeError,"Param object is flagged as having no command.");
+        else
+            return PyErr_Format(PyExc_AttributeError,"Param object is flagged as complete command to \"%s %s\"",command_enum[com->params.com],command_enum[com->params.obj]);
+    
+    return (PyObject*)get_param_obj(com->params.com,(int8_t)(intptr_t)obj);
+}
+
+static PyGetSetDef param_getters[]={
+    {full_enum[0], (getter)get_param_obj_from_param, NULL, NULL, NULL + 0},
+    {full_enum[1], (getter)get_param_obj_from_param, NULL, NULL, NULL + 1},
+    {full_enum[2], (getter)get_param_obj_from_param, NULL, NULL, NULL + 2},
+    {full_enum[3], (getter)get_param_obj_from_param, NULL, NULL, NULL + 3},
+    {full_enum[4], (getter)get_param_obj_from_param, NULL, NULL, NULL + 4},
+    {full_enum[5], (getter)get_param_obj_from_param, NULL, NULL, NULL + 5},
+    {full_enum[6], (getter)get_param_obj_from_param, NULL, NULL, NULL + 6},
+    {full_enum[7], (getter)get_param_obj_from_param, NULL, NULL, NULL + 7},
+    {full_enum[8], (getter)get_param_obj_from_param, NULL, NULL, NULL + 8},
+    {full_enum[9], (getter)get_param_obj_from_param, NULL, NULL, NULL + 9},
+    {full_enum[10], (getter)get_param_obj_from_param, NULL, NULL, NULL + 10},
+    {full_enum[11], (getter)get_param_obj_from_param, NULL, NULL, NULL + 11},
+    {full_enum[12], (getter)get_param_obj_from_param, NULL, NULL, NULL + 12},
+    {full_enum[13], (getter)get_param_obj_from_param, NULL, NULL, NULL + 13},
+    {full_enum[14], (getter)get_param_obj_from_param, NULL, NULL, NULL + 14},
+    {full_enum[15], (getter)get_param_obj_from_param, NULL, NULL, NULL + 15},
+    {full_enum[16], (getter)get_param_obj_from_param, NULL, NULL, NULL + 16},
+    {full_enum[17], (getter)get_param_obj_from_param, NULL, NULL, NULL + 17},
+    {full_enum[18], (getter)get_param_obj_from_param, NULL, NULL, NULL + 18},
+    {full_enum[19], (getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
+    {full_enum[20], (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
+    {full_enum[21], (getter)get_param_obj_from_param, NULL, NULL, NULL + 21},
+    {full_enum[22], (getter)get_param_obj_from_param, NULL, NULL, NULL + 22},
+    {full_enum[23], (getter)get_param_obj_from_param, NULL, NULL, NULL + 23},
+    {full_enum[24], (getter)get_param_obj_from_param, NULL, NULL, NULL + 24},
+    {full_enum[25], (getter)get_param_obj_from_param, NULL, NULL, NULL + 25},
+    {full_enum[26], (getter)get_param_obj_from_param, NULL, NULL, NULL + 26},
+    {full_enum[27], (getter)get_param_obj_from_param, NULL, NULL, NULL + 27},
+    {full_enum[28], (getter)get_param_obj_from_param, NULL, NULL, NULL + 28},
+    {full_enum[29], (getter)get_param_obj_from_param, NULL, NULL, NULL + 29},
+    {full_enum[30], (getter)get_param_obj_from_param, NULL, NULL, NULL + 30},
+    {full_enum[31], (getter)get_param_obj_from_param, NULL, NULL, NULL + 31},
+    {full_enum[32], (getter)get_param_obj_from_param, NULL, NULL, NULL + 0},
+    {full_enum[33], (getter)get_param_obj_from_param, NULL, NULL, NULL + 1},
+    {full_enum[34], (getter)get_param_obj_from_param, NULL, NULL, NULL + 2},
+    {full_enum[35], (getter)get_param_obj_from_param, NULL, NULL, NULL + 3},
+    {full_enum[36], (getter)get_param_obj_from_param, NULL, NULL, NULL + 4},
+    {full_enum[37], (getter)get_param_obj_from_param, NULL, NULL, NULL + 5},
+    {full_enum[38], (getter)get_param_obj_from_param, NULL, NULL, NULL + 6},
+    {full_enum[39], (getter)get_param_obj_from_param, NULL, NULL, NULL + 7},
+    {full_enum[40], (getter)get_param_obj_from_param, NULL, NULL, NULL + 8},
+    {full_enum[41], (getter)get_param_obj_from_param, NULL, NULL, NULL + 9},
+    {full_enum[42], (getter)get_param_obj_from_param, NULL, NULL, NULL + 10},
+    {full_enum[43], (getter)get_param_obj_from_param, NULL, NULL, NULL + 11},
+    {full_enum[44], (getter)get_param_obj_from_param, NULL, NULL, NULL + 12},
+    {full_enum[45], (getter)get_param_obj_from_param, NULL, NULL, NULL + 13},
+    {full_enum[46], (getter)get_param_obj_from_param, NULL, NULL, NULL + 14},
+    {full_enum[47], (getter)get_param_obj_from_param, NULL, NULL, NULL + 15},
+    {full_enum[48], (getter)get_param_obj_from_param, NULL, NULL, NULL + 16},
+    {full_enum[49], (getter)get_param_obj_from_param, NULL, NULL, NULL + 17},
+    {full_enum[50], (getter)get_param_obj_from_param, NULL, NULL, NULL + 18},
+    {full_enum[51], (getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
+    {full_enum[52], (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
+    {full_enum[53], (getter)get_param_obj_from_param, NULL, NULL, NULL + 21},
+    {full_enum[54], (getter)get_param_obj_from_param, NULL, NULL, NULL + 22},
+    {full_enum[55], (getter)get_param_obj_from_param, NULL, NULL, NULL + 23},
+    {full_enum[56], (getter)get_param_obj_from_param, NULL, NULL, NULL + 24},
+    {full_enum[57], (getter)get_param_obj_from_param, NULL, NULL, NULL + 25},
+    {full_enum[58], (getter)get_param_obj_from_param, NULL, NULL, NULL + 26},
+    {full_enum[59], (getter)get_param_obj_from_param, NULL, NULL, NULL + 27},
+    {full_enum[60], (getter)get_param_obj_from_param, NULL, NULL, NULL + 28},
+    {full_enum[61], (getter)get_param_obj_from_param, NULL, NULL, NULL + 29},
+    {full_enum[62], (getter)get_param_obj_from_param, NULL, NULL, NULL + 30},
+    {full_enum[63], (getter)get_param_obj_from_param, NULL, NULL, NULL + 31},
+    {full_enum[64], (getter)get_param_obj_from_param, NULL, NULL, NULL + 16},
+    {full_enum[65], (getter)get_param_obj_from_param, NULL, NULL, NULL + 17},
+    {full_enum[66], (getter)get_param_obj_from_param, NULL, NULL, NULL + 18},
+    {full_enum[67], (getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
+    {full_enum[68], (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
+    {full_enum[69], (getter)get_param_obj_from_param, NULL, NULL, NULL + 21},
+    {full_enum[70], (getter)get_param_obj_from_param, NULL, NULL, NULL + 22},
+    {full_enum[71], (getter)get_param_obj_from_param, NULL, NULL, NULL + 23},
+    {full_enum[72], (getter)get_param_obj_from_param, NULL, NULL, NULL + 24},
+    {full_enum[73], (getter)get_param_obj_from_param, NULL, NULL, NULL + 25},
+    {full_enum[74], (getter)get_param_obj_from_param, NULL, NULL, NULL + 26},
+    {full_enum[75], (getter)get_param_obj_from_param, NULL, NULL, NULL + 27},
+    {full_enum[76], (getter)get_param_obj_from_param, NULL, NULL, NULL + 28},
+    {full_enum[77], (getter)get_param_obj_from_param, NULL, NULL, NULL + 29},
+    {full_enum[78], (getter)get_param_obj_from_param, NULL, NULL, NULL + 30},
+    {full_enum[79], (getter)get_param_obj_from_param, NULL, NULL, NULL + 31},
+    { 0 }
+};
 
 static Py_hash_t parse_result_hash(parse_result_py* inp){return inp->hash;}
 static Py_hash_t Textarr_hash(Textarr_py* inp){return inp->hash;}
@@ -463,7 +797,10 @@ static PyTypeObject text_stream={
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(Textarr_py),
     .tp_dealloc=(destructor)textarr_dealloc,
+    .tp_repr=(reprfunc)text_stream_repr,
     .tp_hash=(hashfunc)Textarr_hash,
+    .tp_str=(reprfunc)text_stream_to_PyString,
+    .tp_iter=(getiterfunc)text_stream_iter,
 };
 
 static PyTypeObject action_param={
@@ -472,6 +809,7 @@ static PyTypeObject action_param={
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(parse_result_py),
     .tp_hash=(hashfunc)parse_result_hash,
+    .tp_getset=param_getters,
 };
 
 static PyTypeObject coreGame={
@@ -506,17 +844,8 @@ PyMODINIT_FUNC PyInit_mysterious_food_building() {
         PyObject_SetAttrString(out, command_enum[i+10], (PyObject*)command);
         PyObject_SetAttrString(out, command_enum[i+20], (PyObject*)command);
         PyObject_SetAttrString(out, command_enum[i+30], (PyObject*)command);
-        for(uint8_t j=0;j<32;++j){
-            parse_result_py* action=(parse_result_py*)action_param.tp_alloc(&action_param,0);
-            if(action==NULL)goto error;
-            action->params.com=i;
-            action->params.obj=j;
-            action->params.err=0;
-
-            PyObject_SetAttrString((PyObject*)command, full_enum[j], (PyObject*)action);
-            PyObject_SetAttrString((PyObject*)command, full_enum[j+32], (PyObject*)action);
-            if(j>16)PyObject_SetAttrString((PyObject*)command, full_enum[j+48], (PyObject*)action);
-        }}
+        }
+    PyObject_SetAttrString(out, "game", (PyObject*)&coreGame);
 
     return out;
 
