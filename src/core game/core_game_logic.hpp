@@ -45,4 +45,6 @@ class game_state{
     Location get_location(std::uint_fast8_t loc_ind);
 
     Location get_location();
+
+    Npc get_npc(ibyte index);
 };
