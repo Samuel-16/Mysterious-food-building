@@ -24,7 +24,7 @@ Npc() // Family Member
 Location locs[32]={{0},
   {.type=ROOM,.south=4,.west=6,.items=CHAIR,.description=
     R"(It's a conservatory.
-There is a nice view of the lanscape and forest.)"},
+There is a nice view of the landscape and forest.)"},
   {.type=CLEARING,.north=6,.east=4,.npcs=TREE,.items=APPLE,.description=
     R"(It's surrounded by a wooden fence.)"},
   {.type=CORRIDOR,.east=5,.west=4,.npcs=MAID,.description=
