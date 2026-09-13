@@ -95,5 +95,7 @@
 #define ART_ROOM_VISIT     (flags & 32)
 #define GUI                (flags & 64)
 #define JP                 (flags & 128)
+#define OVER               (flags & 256)
+#define WON                (flags & 512)
 
 #endif

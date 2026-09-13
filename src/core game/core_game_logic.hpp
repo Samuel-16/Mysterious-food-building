@@ -47,4 +47,6 @@ class game_state{
     Location get_location();
 
     Npc get_npc(ibyte index);
+
+    word get_flags();
 };

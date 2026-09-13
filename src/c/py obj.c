@@ -375,7 +375,7 @@ static parse_result_py* get_param_obj(enum Action com,int8_t obj){
 
 static PyObject* get_param_obj_from_param(parse_result_py* com,void* obj){
     if(com->params.com>=QUIT)
-        return PyErr_Format(PyExc_AttributeError,"Param object seems to be set to command that does not allow for further paramiters. (%s)",command_enum[com->params.com]);
+        return PyErr_Format(PyExc_AttributeError,"Param object seems to be set to command (%s) that does not allow for further paramiters.",command_enum[com->params.com]);
     if(com->params.err!=1)
         if(com->params.err==2)
             return PyErr_Format(PyExc_AttributeError,"Param object is flagged as having no command.");
@@ -383,6 +383,16 @@ static PyObject* get_param_obj_from_param(parse_result_py* com,void* obj){
             return PyErr_Format(PyExc_AttributeError,"Param object is flagged as complete command to \"%s %s\"",command_enum[com->params.com],command_enum[com->params.obj]);
     
     return (PyObject*)get_param_obj(com->params.com,(int8_t)(intptr_t)obj);
+}
+
+static PyObject* param_repr(parse_result_py* obj){
+    if(obj->params.err>=2){
+        const char nul[]={'N','U','L','L'};
+        return PyUnicode_FromStringAndSize(nul,4);}
+    else if(obj->params.err==1)
+        return PyUnicode_FromString(command_enum[obj->params.com]);
+    else
+        return PyUnicode_FromFormat("%s.%s",command_enum[obj->params.com],full_enum[obj->params.obj]);
 }
 
 static PyGetSetDef param_getters[]={
@@ -406,7 +416,7 @@ static PyGetSetDef param_getters[]={
     {full_enum[17], (getter)get_param_obj_from_param, NULL, NULL, NULL + 17},
     {full_enum[18], (getter)get_param_obj_from_param, NULL, NULL, NULL + 18},
     {full_enum[19], (getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
-    {full_enum[20], (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
+    {"Health_Potionx2", (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
     {full_enum[21], (getter)get_param_obj_from_param, NULL, NULL, NULL + 21},
     {full_enum[22], (getter)get_param_obj_from_param, NULL, NULL, NULL + 22},
     {full_enum[23], (getter)get_param_obj_from_param, NULL, NULL, NULL + 23},
@@ -454,7 +464,6 @@ static PyGetSetDef param_getters[]={
     {full_enum[65], (getter)get_param_obj_from_param, NULL, NULL, NULL + 17},
     {full_enum[66], (getter)get_param_obj_from_param, NULL, NULL, NULL + 18},
     {full_enum[67], (getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
-    {full_enum[68], (getter)get_param_obj_from_param, NULL, NULL, NULL + 20},
     {full_enum[69], (getter)get_param_obj_from_param, NULL, NULL, NULL + 21},
     {full_enum[70], (getter)get_param_obj_from_param, NULL, NULL, NULL + 22},
     {full_enum[71], (getter)get_param_obj_from_param, NULL, NULL, NULL + 23},
@@ -466,6 +475,13 @@ static PyGetSetDef param_getters[]={
     {full_enum[77], (getter)get_param_obj_from_param, NULL, NULL, NULL + 29},
     {full_enum[78], (getter)get_param_obj_from_param, NULL, NULL, NULL + 30},
     {full_enum[79], (getter)get_param_obj_from_param, NULL, NULL, NULL + 31},
+    {full_enum[73], (getter)get_param_obj_from_param, NULL, NULL, NULL + 25},
+    {"family_member",(getter)get_param_obj_from_param, NULL, NULL, NULL + 7},
+    {"wood_sword",  (getter)get_param_obj_from_param, NULL, NULL, NULL + 16},
+    {"health_potion",(getter)get_param_obj_from_param, NULL, NULL, NULL + 19},
+    {"rusted_sword",(getter)get_param_obj_from_param, NULL, NULL, NULL + 26},
+    {"normal_sword",(getter)get_param_obj_from_param, NULL, NULL, NULL + 27},
+    {"steel_sword", (getter)get_param_obj_from_param, NULL, NULL, NULL + 28},
     { 0 }
 };
 
@@ -486,8 +502,17 @@ static PyObject* do_action_py(cpy_gamestate* state, PyObject* args){
         return NULL;
 
     if(!PyObject_TypeCheck((PyObject*)params, &action_param)){
-        PyErr_SetString(PyExc_TypeError, "Error: invalid parameter object.");
-        return NULL;}
+        if((PyObject*)params==Py_None){
+            params=(parse_result_py*)action_param.tp_alloc(&action_param,0);
+            if(params==NULL)
+                return NULL;
+            params->params.com=2;
+            params->params.obj=0;
+            params->params.err=0;
+        }
+        else{
+            PyErr_SetString(PyExc_TypeError, "Error: invalid parameter object.");
+            return NULL;}}
     parse_result_c params_copy=params->params;
     Textarr_c message=do_action(state->state,&params_copy);
     PyObject* out=(PyObject*)text_stream_from_Textarr_c(message,get_outBuff_startPtr(state->state));
@@ -544,9 +569,9 @@ static inline PyObject* make_location(cpy_gamestate* state, uint_fast8_t index){
     return (PyObject*)out;
 }
 
-static PyObject* get_location_obj(cpy_gamestate* state, PyObject* args){
+static PyObject* get_location_obj(cpy_gamestate* state, PyObject* args){// This function is cast to getter as well as binaryfunc, so args could be NULL.
     uint8_t loc_ind = 0;
-    if (!PyArg_ParseTuple(args, "|B", &loc_ind))
+    if (args && !PyArg_ParseTuple(args, "|B", &loc_ind))
         return NULL;
     // '|' indicates optional arguments, 'B' is unsigned char
 
@@ -567,15 +592,47 @@ static PyObject* get_all_npcs(cpy_gamestate* self, PyObject* args){
     return out;
 }
 
+static PyObject* get_game_won(cpy_gamestate* self, PyObject* args){
+    if(is_won(self->state))
+        {Py_RETURN_TRUE;}
+    else
+        {Py_RETURN_FALSE;}
+}
+
+static PyObject* get_game_over(cpy_gamestate* self, PyObject* args){
+    if(is_over(self->state))
+        {Py_RETURN_TRUE;}
+    else
+        {Py_RETURN_FALSE;}
+}
+
+static PyObject* get_human_freeable(cpy_gamestate* self, PyObject* args){
+    if(is_human_freeable(self->state))
+        {Py_RETURN_TRUE;}
+    else
+        {Py_RETURN_FALSE;}
+}
+
 static PyMethodDef GameStateMethods[] = {
     {"do_action",       (binaryfunc)do_action_py,      METH_VARARGS, "Performs an action."},
     {"describe",        (binaryfunc)describe_py,        METH_NOARGS,   "Describes the area."},
     {"free_human",      (binaryfunc)FreeHuman_py,       METH_NOARGS,   "Free the human."},
-    {"player_hp",       (binaryfunc)player_hp_as_str,   METH_NOARGS,   "Returns player HP string."},
+    {"get_player_hp",   (binaryfunc)player_hp_as_str,   METH_NOARGS,   "Returns player HP string."},
     {"get_inventory",   (binaryfunc)get_player_inv,     METH_NOARGS,   "Returns player inventory."},
     {"get_location",    (binaryfunc)get_location_obj,  METH_VARARGS,  "Returns player location (Or location from index identifier)."},
     {"get_npcs",        (binaryfunc)get_all_npcs,       METH_NOARGS,  "Returns a tuple of all the game's npcs."},
     {NULL, NULL, 0, NULL}
+};
+
+static PyGetSetDef GameStateAttrs[]={
+    {"player_hp",(getter)player_hp_as_str, NULL,"Player HP string."},
+    {"inventory",(getter)get_player_inv,   NULL,"Player inventory."},
+    {"location", (getter)get_location_obj, NULL,"Player location."},
+    {"npcs",     (getter)get_all_npcs,     NULL,"Tuple of all the game's npcs."},
+    {"won",      (getter)get_game_won,     NULL,"Boolean value as to whether the game has been won."},
+    {"over",     (getter)get_game_over,    NULL,"Boolean value as to whether the game is over."},
+    {"freeable", (getter)get_human_freeable,NULL,"Boolean value as to whether the human can be freed."},
+    { 0 }
 };
 
 static PyObject* get_from_inv(two_byte_bitset* self, PyObject* args){
@@ -808,6 +865,7 @@ static PyTypeObject action_param={
     .tp_name="mysterious_food_building.action_param",
     .tp_flags = Py_TPFLAGS_DEFAULT,
     .tp_basicsize=sizeof(parse_result_py),
+    .tp_repr=(reprfunc)param_repr,
     .tp_hash=(hashfunc)parse_result_hash,
     .tp_getset=param_getters,
 };
@@ -819,6 +877,7 @@ static PyTypeObject coreGame={
     .tp_basicsize = sizeof(cpy_gamestate),
     .tp_dealloc=(destructor)game_dealoc,
     .tp_methods=GameStateMethods,
+    .tp_getset=GameStateAttrs,
     .tp_new=game_alloc,
 };
 
@@ -834,16 +893,19 @@ PyMODINIT_FUNC PyInit_mysterious_food_building() {
         return NULL;
     PyObject* out=PyModule_Create(&mysterious_food_building_module);
 
-    for(uint8_t i=0;i<HELP;++i){
+    for(uint8_t i=0;i<42;++i){
+        if(i>=10 && i<40)
+            continue;
         parse_result_py* command=(parse_result_py*)action_param.tp_alloc(&action_param,0);
         if(command==NULL)goto error;
         command->params.com=i;
         command->params.obj=0;
         command->params.err=1;
         PyObject_SetAttrString(out, command_enum[i], (PyObject*)command);
-        PyObject_SetAttrString(out, command_enum[i+10], (PyObject*)command);
-        PyObject_SetAttrString(out, command_enum[i+20], (PyObject*)command);
-        PyObject_SetAttrString(out, command_enum[i+30], (PyObject*)command);
+        if(i<10){
+            PyObject_SetAttrString(out, command_enum[i+10], (PyObject*)command);
+            PyObject_SetAttrString(out, command_enum[i+20], (PyObject*)command);
+            PyObject_SetAttrString(out, command_enum[i+30], (PyObject*)command);}
         }
     PyObject_SetAttrString(out, "game", (PyObject*)&coreGame);
 

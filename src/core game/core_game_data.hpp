@@ -1,13 +1,14 @@
-byte flags=0;
-byte loc=4;
-word inventory=HEALTH_POTION;
 signed int player_hp=12;
+word inventory=HEALTH_POTION;
 word eaten_items=0;
 word eaten_npcs=0;
 const byte cakemax[2]={74,47};
 byte cakelife[2]={74,47};
 byte maidSleep=1;
+byte loc=4;
 Npc* fighting=nullptr;
+word flags=0;
+byte action_count=0;
 
 Npc npcs[8]={
 {.inventory=BRUSH}, // Maid

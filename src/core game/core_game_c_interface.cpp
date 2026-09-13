@@ -53,4 +53,19 @@ extern "C"{
         Npc out=state->get_npc(index);
         return *reinterpret_cast<Npc_c*> (&out);
     }
+
+    ibyte is_won(game_state* state){
+        word flags = state->get_flags();
+        return WON;
+    }
+
+    ibyte is_over(game_state* state){
+        word flags = state->get_flags();
+        return OVER;
+    }
+
+    ibyte is_human_freeable(game_state* state){
+        word flags = state->get_flags();
+        return !HUMAN_FREE && !HUMAN_EATEN_BY_ORC && get_location(state,0).east==get_location(state,12).east;
+    }
 }

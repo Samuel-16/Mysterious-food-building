@@ -40,7 +40,7 @@
     inp.canApp=true;}
   auto result = std::to_chars(inp.varStrEnd, inp.varStrEnd + 36, number);
   assert(result.ec == std::errc{});
-  inp.varStrEnd = result.ptr;
+  inp.varStrEnd = result.ptr+1;
   return inp;
 }
 

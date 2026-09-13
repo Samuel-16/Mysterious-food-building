@@ -146,6 +146,9 @@ Textarr game_state::describe(const Location location, Textarr cout){
       << "You are in a " << type_enum[locs[loc].type]
       << ".\n"
       << locs[loc].description << "\n"
+      ;if(loc==4 && (STAIRCASE & inventory) && action_count>=12)
+          cout
+      << "\033[3mRemember, you can DROP and SWING items in your inventory.\n\033[0m"
       ;if (location.items & ~LEVER){
         cout << "\nOn the floor, there is:\n";
         for (int i=0;i<15;i++)
@@ -259,6 +262,11 @@ Textarr game_state::do_action(parse_result &action){
             cout<<"Invalid object to "<<command_enum[action.com]<<"!\n";
             return cout;}
 
+        if(GUARD_ROOM_VISIT && locs[4].down==0 && action_count<=16)
+          if(++action_count>16)
+            locs[4].description=
+              "It's a small wooden room.\n\nIt looks like there might be something under the floorboards.\nIf only you had somthing to let you climb down...";
+
         ;const char* obj_name=full_enum[action.obj]
         ;const char* npc_name=nullptr
         ;bool multi_item
@@ -328,8 +336,9 @@ Textarr game_state::do_action(parse_result &action){
               ;cout=describe(locs[loc],cout)
               ;if(loc==5 && !GUARD_ROOM_VISIT){
                 flags=flags|16; // Effectively `GUARD_ROOM_VISIT=true;`
+                action_count=0;
                 cout<<"Use MEET GUARD or CHECK GUARD to speak with the guard\nUse GET or LIFT to pick up an item.\n";}
-              ;if(loc==4 && (inventory&STAIRCASE)){cout<<"You sense there may be somthing more to this room.\n";}
+              ;if(loc==4 && (inventory&STAIRCASE) && action_count>=4){cout<<"You sense there may be somthing more to this room.\n";}
               ;if(loc==12 && !HUMAN_CHECKED){
                 flags=flags|4; // Effectively `HUMAN_CHECKED=true;`
                 action.com=HUMAN_CONVERSATION;
@@ -417,8 +426,10 @@ Textarr game_state::do_action(parse_result &action){
               if(loc==4 && (item_bit & STAIRCASE)){
                 ;inventory=inventory ^ item_bit
                 ;locs[4].down=7
+                ;locs[4].description="It's what is left of a small wooden room."
                 ;cout
                 << "The staircase fell through the floor.\n"
+                ;action_count=0
                 ;return cout;}
               if(loc==31 && (item_bit & RESTAURANT)){
                 action.com=WIN_STATE;
@@ -607,8 +618,10 @@ Textarr game_state::do_action(parse_result &action){
                 if((item_bit & STAIRCASE)&& loc==4){
                   inventory=inventory ^ item_bit;
                   locs[4].down=7;
+                  locs[4].description="It's what is left of a small wooden room.";
                   cout << "You lost your grip.\n";
                   cout << "The staircase fell through the floor.\n";
+                  action_count=0;
                   return cout;}
                 cout << "... but nothing happened.\n";
                 return cout;}
@@ -694,3 +707,7 @@ Location game_state::get_location(){
 
 Npc game_state::get_npc(ibyte index){
     return npcs[index];}
+
+word game_state::get_flags(){
+    return flags;
+}
