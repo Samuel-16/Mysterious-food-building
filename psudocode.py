@@ -87,9 +87,8 @@ if __name__=="__main__":
   game=mysterious_food_building.game()
 
   print(game.describe())
-  command=input("What will you do? >")
-  action=parse(command)
-  while not game.over:
-    print(game.do_action(action))
+  print("What will you do?")
+  while not (game.over or game.won):
     command=input("HP: "+game.player_hp+" >")
     action=parse(command)
+    print(game.do_action(action))

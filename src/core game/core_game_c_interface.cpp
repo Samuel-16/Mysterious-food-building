@@ -54,12 +54,12 @@ extern "C"{
         return *reinterpret_cast<Npc_c*> (&out);
     }
 
-    ibyte is_won(game_state* state){
+    word is_won(game_state* state){
         word flags = state->get_flags();
         return WON;
     }
 
-    ibyte is_over(game_state* state){
+    word is_over(game_state* state){
         word flags = state->get_flags();
         return OVER;
     }

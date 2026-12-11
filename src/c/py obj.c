@@ -47,6 +47,9 @@ static PyTypeObject text_stream;
 static PyTypeObject action_param;
 static PyTypeObject inventory;
 static PyTypeObject npc_obj;
+static PyObject* FinishedBaseError;
+static PyObject* WonError;
+static PyObject* OverError;
 
 static PyObject* game_alloc(PyTypeObject* game_state_type,PyObject* args,PyObject* kwds){
     cpy_gamestate* self=(cpy_gamestate*)game_state_type->tp_alloc(game_state_type,0);
@@ -501,6 +504,13 @@ static PyObject* do_action_py(cpy_gamestate* state, PyObject* args){
     if (!PyArg_ParseTuple(args, "O", &params))
         return NULL;
 
+    if (is_won(state->state)){
+        PyErr_SetString(WonError,"Game is already won. Cannot perform actions.");
+        return NULL;}
+    if (is_over(state->state)){
+        PyErr_SetString(OverError,"Game has already been lost. Cannot perform actions.");
+        return NULL;}
+
     if(!PyObject_TypeCheck((PyObject*)params, &action_param)){
         if((PyObject*)params==Py_None){
             params=(parse_result_py*)action_param.tp_alloc(&action_param,0);
@@ -521,6 +531,13 @@ static PyObject* do_action_py(cpy_gamestate* state, PyObject* args){
 }
 
 static PyObject* describe_py(cpy_gamestate* state, PyObject* args){
+    if (is_won(state->state)){
+        PyErr_SetString(WonError,"Game is already won. Nothing to describe.");
+        return NULL;}
+    if (is_over(state->state)){
+        PyErr_SetString(OverError,"Game has already been lost. Nothing to describe.");
+        return NULL;}
+
     Textarr_c message=describe(state->state);
     PyObject* out=(PyObject*)text_stream_from_Textarr_c(message,get_outBuff_startPtr(state->state));
     clearOutBuff(state->state);
@@ -892,6 +909,13 @@ PyMODINIT_FUNC PyInit_mysterious_food_building() {
     if (PyType_Ready(&coreGame) < 0 || PyType_Ready(&action_param) < 0 || PyType_Ready(&text_stream) < 0 || PyType_Ready(&location) < 0 || PyType_Ready(&npc_obj) < 0 || PyType_Ready(&inventory) < 0)
         return NULL;
     PyObject* out=PyModule_Create(&mysterious_food_building_module);
+
+    FinishedBaseError = PyErr_NewException("mysterious_food_building.GameFinishedError", PyExc_Exception, NULL);
+    if(FinishedBaseError==NULL) return NULL;
+    WonError = PyErr_NewException("mysterious_food_building.GameWonError", FinishedBaseError, NULL);
+    if(WonError==NULL) return NULL;
+    OverError = PyErr_NewException("mysterious_food_building.GameOverError", FinishedBaseError, NULL);
+    if(OverError==NULL) return NULL;
 
     for(uint8_t i=0;i<42;++i){
         if(i>=10 && i<40)
