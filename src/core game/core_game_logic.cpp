@@ -252,7 +252,7 @@ Textarr game_state::describe(){
 
 Textarr game_state::do_action(parse_result &action){
         ;Location &location=locs[loc]
-        ;word item_bit // In event of undefined behaviour; initialise at zero.
+        ;word item_bit
         ;Textarr cout={.varStrEnd=outBuff}
         ;if(action.err==2){
             cout<<"Invalid command. Available commands are: GET, DROP, GO, FIGHT, MEET, EAT, QUIT, RESET, and HELP.\n\n";
@@ -402,6 +402,15 @@ Textarr game_state::do_action(parse_result &action){
                 assert(multi_item);
                 assert(item_uint2(inventory,action.obj-16)==2);}
               ;cout<<"You picked up the "<<obj_name<<".\n"
+              ;if(item_bit==KNIFE && loc==5 && (location.npcs&GUARD) && npcs[action.obj].hp>8){
+                ;cout
+                << "The \033[1mguard\033[0m draws a sword in turn.\n"
+                << "It seems they were provoked by your intimidating behaviour.\n"
+                << "You are now locked in a fight with the \033[1mguard\033[0m.\n"
+                << "Use \"SWING knife\" to swing your knife.\n"
+                ;fighting=&npcs[1]
+                ;return cout;
+              }
               ;if(item_bit==STAIRCASE){cout<<"Maybe you could put this somewhere else?\n";}
               ;if(item_bit==RESTAURANT && locs[13].up==0){cout<<"???\nThere was a \033[1mlever\033[0m under the restarunt.\n";}
               ;if(fighting) cout=counter(fighting,npc_name,cout);
@@ -433,6 +442,7 @@ Textarr game_state::do_action(parse_result &action){
                 ;return cout;}
               if(loc==31 && (item_bit & RESTAURANT)){
                 action.com=WIN_STATE;
+                flags|=512; // Sets the WON flag.
                 return cout;}
               ;location.items=location.items ^ item_bit
               ;if((location.items&item_bit)==0){
@@ -459,7 +469,7 @@ Textarr game_state::do_action(parse_result &action){
               if(npcs[action.obj].hp<=0){
                 cout << "You have already defeated the " << obj_name << ".\n";
                 return cout;}
-              if((action.obj==5 and npc_uint2(eaten_npcs,action.obj)>0) or npcs[action.obj].hp<=1){
+              if((action.obj==5 && npc_uint2(eaten_npcs,action.obj)>0) || npcs[action.obj].hp<=1){
                 npcs[action.obj].hp=0
                 ;cout << "You... WIN!\n"
                 << "... yeah, it can't fight back...\n"
@@ -646,6 +656,7 @@ Textarr game_state::do_action(parse_result &action){
         cout=check_orc(cout);
       if(player_hp<=0){
         cout << "GAME OVER!!!\n";
+        flags|=256; // Sets the OVER flag.
         action.com=GAME_OVER;}
       return cout;}
 

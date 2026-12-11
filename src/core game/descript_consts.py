@@ -78,7 +78,7 @@ item_food=(
 (("You ate the wood sword?",2),("Why?",4),("You now have a wooden sword protruding out the back of your neck...",4),("What did you think was going to happen?",3)),
 (("You swallowed the apple.",3),("You immediately healed 3HP.",3),("Finally having somthing to eat feels amazing!",2)),
 (),
-(("You ate *(%2Adrank)* the health potion.",4),("You healed 12HP.",2)),
+(("You ate *(%2Adrank)* the health potion.",4),("You healed 16HP.",2)),
 (),
 (("You swallowed the chair.",1),("Your oesophagus is unnaturally contorted to fit it.",6),("The chair is stuck in your throat!",4),("You feel the chair compress and break inside you as you struggle for air!",10),("You don't feel well…",24),("But that cushion was nice!",1),("You healed 1HP!",1)),
 (),
